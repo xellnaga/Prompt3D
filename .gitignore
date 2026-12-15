@@ -1,0 +1,23 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+local.properties
+
+# Android / Gradle build outputs
+.gradle/
+build/
+app/build/
+out/
+
+# Runtime state and local logs
+__pycache__/
+*.py[cod]
+*.log
+bridge/sessions.json
+
+# OS / editor
+.DS_Store
+*.swp
