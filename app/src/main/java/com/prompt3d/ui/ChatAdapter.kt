@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.graphics.BitmapFactory
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -61,11 +62,19 @@ class ChatAdapter(
         }
         val column = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setPadding(ctx.dp(16), ctx.dp(12), ctx.dp(16), ctx.dp(12))
         }
         val text = TextView(ctx).apply {
             textSize = 16f
             maxWidth = (ctx.resources.displayMetrics.widthPixels * 0.76).toInt()
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setTextIsSelectable(true)
         }
         val buttonRow = LinearLayout(ctx).apply {

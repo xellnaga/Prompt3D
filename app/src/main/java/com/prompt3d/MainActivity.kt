@@ -60,7 +60,7 @@ class MainActivity : AppCompatActivity() {
 
         val toolbar = MaterialToolbar(this).apply {
             title = "Prompt3D"
-            subtitle = "v0.2 · 말로 만드는 3D 모델"
+            subtitle = "v0.2.1 · 말로 만드는 3D 모델"
             setBackgroundColor(color(R.color.primary))
             setTitleTextColor(color(R.color.white))
             setSubtitleTextColor(0xCCFFFFFF.toInt())
