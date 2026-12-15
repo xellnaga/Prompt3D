@@ -49,11 +49,17 @@ SYSTEM_PROMPT = (
 )
 
 THUMB_PROMPT = (
-    "현재 Blender 씬의 모델을 썸네일 이미지로 렌더링하세요.\n"
-    "- execute_blender_code로 카메라와 조명을 만들고 모델이 잘 보이게 프레임을 맞추세요.\n"
+    "최종 STL 파일 하나만으로 썸네일 이미지를 렌더링하세요.\n"
+    "- 최종 STL 경로: {model_path}\n"
+    "- 기존 Blender 씬의 다른 모델이 렌더에 섞이면 안 됩니다. "
+    "execute_blender_code로 새 임시 씬을 만들고, 그 씬에서 최종 STL만 import하세요. "
+    "기존 씬의 오브젝트는 수정하거나 삭제하지 마세요.\n"
+    "- 임시 씬에서 카메라와 조명을 만들고 import한 모델 전체가 잘 보이게 프레임을 맞추세요.\n"
     "- 해상도는 512x512 정도로 하고, 배경은 밝은 회색으로 하세요.\n"
     "- bpy.ops.render.render(write_still=True)로 정확한 경로에 저장하세요: {path}\n"
-    "- 저장 후 look 도구로 결과를 확인하세요.\n"
+    "- 저장 후 look 도구로 결과를 확인하세요. 기존 모델과 겹쳐 보이면 "
+    "임시 씬에 최종 STL만 남기고 다시 렌더링하세요.\n"
+    "- 렌더 후 임시 씬을 삭제하고 원래 씬으로 복귀하세요.\n"
     "- 답변은 짧게 한국어로 하세요."
 )
 
@@ -120,9 +126,21 @@ def validate_api(api_key, model):
         return f"CoralBricks 연결 실패: {e}"
 
 
-def make_thumbnail(session_id, api_key):
-    """DeepSeek value(이미지 입력 가능)로 썸네일을 렌더/확인한다."""
+def make_thumbnail(session_id, api_key, model_path):
+    """DeepSeek value(이미지 입력 가능)로 최종 STL만 따로 렌더/확인한다."""
     thumb_path = OUT_DIR / session_id / "thumb.png"
+    try:
+        thumb_path.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log_event({
+            "session": session_id,
+            "event": "thumb_cleanup_error",
+            "detail": str(e),
+        })
+        return False
+
     env = dict(os.environ)
     env.pop("ANTHROPIC_API_KEY", None)
     env["ANTHROPIC_BASE_URL"] = "https://inference.coralbricks.ai"
@@ -133,7 +151,7 @@ def make_thumbnail(session_id, api_key):
     cmd = [
         CLAUDE_BIN,
         "-p",
-        THUMB_PROMPT.format(path=thumb_path),
+        THUMB_PROMPT.format(path=thumb_path, model_path=model_path),
         "--output-format",
         "json",
         "--mcp-config",
@@ -164,12 +182,14 @@ def make_thumbnail(session_id, api_key):
             "stderr": proc.stderr[-800:],
         })
         return False
+    fresh = thumb_path.exists()
     log_event({
         "session": session_id,
         "event": "thumb_done",
         "exists": thumb_path.exists(),
+        "fresh": fresh,
     })
-    return thumb_path.exists()
+    return fresh
 
 
 def run_claude(prompt, session_id, api_key, model):
@@ -281,7 +301,7 @@ def run_claude(prompt, session_id, api_key, model):
             f"/model?session={session_id}&file=model.stl"
             f"&ts={int(model_path.stat().st_mtime)}"
         )
-        if make_thumbnail(session_id, api_key):
+        if make_thumbnail(session_id, api_key, model_path):
             thumb_path = OUT_DIR / session_id / "thumb.png"
             result["thumbnail_url"] = (
                 f"/model?session={session_id}&file=thumb.png"
