@@ -7,6 +7,7 @@ Claude Code의 LLM 호출은 사용자의 CoralBricks 키로 inference.coralbric
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -25,6 +26,8 @@ CLAUDE_BIN = os.environ.get("CLAUDE_BIN", "/root/.local/bin/claude")
 DEFAULT_MODEL = os.environ.get("CORALBRICKS_MODEL", "amazon-ergo-1.0-value")
 THUMB_MODEL = os.environ.get("CORALBRICKS_THUMB_MODEL", "deepseek-v4.1-flash-value")
 PORT = int(os.environ.get("PROMPT3D_BRIDGE_PORT", "8787"))
+CLAUDE_TIMEOUT = int(os.environ.get("PROMPT3D_CLAUDE_TIMEOUT", "1800"))
+THUMB_TIMEOUT = int(os.environ.get("PROMPT3D_THUMB_TIMEOUT", "420"))
 LOG_FILE = Path(__file__).resolve().parent / "bridge-events.log"
 
 
@@ -81,6 +84,33 @@ def save_sessions():
 
 def valid_id(value):
     return bool(value) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", value) is not None
+
+
+def run_process(cmd, cwd, env, timeout):
+    """하위 프로세스를 별도 프로세스 그룹으로 실행하고, 시간 초과 시 그룹째 종료한다."""
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+        return proc, stdout, stderr, False
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            stdout, stderr = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            stdout, stderr = proc.communicate()
+        return proc, stdout, stderr, True
 
 
 def parse_claude_json(stdout):
@@ -161,16 +191,10 @@ def make_thumbnail(session_id, api_key, model_path):
         "--allowedTools",
         "mcp__blender__*",
     ]
-    try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(AGENT_DIR),
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=420,
-        )
-    except subprocess.TimeoutExpired:
+    proc, stdout, stderr, timed_out = run_process(
+        cmd, str(AGENT_DIR), env, THUMB_TIMEOUT
+    )
+    if timed_out:
         log_event({"session": session_id, "event": "thumb_timeout"})
         return False
     if proc.returncode != 0:
@@ -178,8 +202,8 @@ def make_thumbnail(session_id, api_key, model_path):
             "session": session_id,
             "event": "thumb_exit",
             "code": proc.returncode,
-            "stdout": proc.stdout[-800:],
-            "stderr": proc.stderr[-800:],
+            "stdout": stdout[-800:],
+            "stderr": stderr[-800:],
         })
         return False
     fresh = thumb_path.exists()
@@ -242,43 +266,40 @@ def run_claude(prompt, session_id, api_key, model):
     if claude_session:
         cmd += ["--resume", claude_session]
 
-    try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(AGENT_DIR),
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=900,
-        )
-    except subprocess.TimeoutExpired:
+    proc, stdout, stderr, timed_out = run_process(
+        cmd, str(AGENT_DIR), env, CLAUDE_TIMEOUT
+    )
+    if timed_out:
         log_event({"session": session_id, "event": "timeout"})
-        return {"reply": "모델 생성 시간이 15분을 초과했습니다.", "error": True}
+        return {
+            "reply": f"모델 생성 시간이 {CLAUDE_TIMEOUT // 60}분을 초과했습니다.",
+            "error": True,
+        }
 
     if proc.returncode != 0:
         log_event({
             "session": session_id,
             "event": "exit",
             "code": proc.returncode,
-            "stdout": proc.stdout[-1500:],
-            "stderr": proc.stderr[-1500:],
+            "stdout": stdout[-1500:],
+            "stderr": stderr[-1500:],
         })
-        detail = proc.stderr.strip() or proc.stdout.strip()
+        detail = stderr.strip() or stdout.strip()
         return {
             "reply": f"Claude Code 실행 실패: {detail[-800:]}",
             "error": True,
         }
 
     try:
-        data = parse_claude_json(proc.stdout)
+        data = parse_claude_json(stdout)
     except Exception:
         log_event({
             "session": session_id,
             "event": "parse_error",
-            "stdout": proc.stdout[-1000:],
+            "stdout": stdout[-1000:],
         })
         return {
-            "reply": f"응답 파싱 실패: {proc.stdout[-500:]}",
+            "reply": f"응답 파싱 실패: {stdout[-500:]}",
             "error": True,
         }
 
