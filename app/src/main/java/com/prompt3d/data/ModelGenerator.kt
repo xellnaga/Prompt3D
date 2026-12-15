@@ -106,7 +106,8 @@ class BridgeGenerator(
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(900, TimeUnit.SECONDS)
+        // 모델 생성 최대 30분 + 썸네일 생성 최대 7분을 모두 기다린다.
+        .readTimeout(2400, TimeUnit.SECONDS)
         .build()
     private val json = Json { ignoreUnknownKeys = true }
 

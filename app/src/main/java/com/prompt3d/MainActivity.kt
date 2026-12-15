@@ -31,6 +31,8 @@ import com.google.android.material.textfield.TextInputLayout
 import com.prompt3d.ui.ChatAdapter
 import com.prompt3d.ui.color
 import com.prompt3d.ui.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -41,6 +43,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var list: RecyclerView
     private lateinit var input: TextInputEditText
     private lateinit var progress: LinearProgressIndicator
+    private lateinit var statusText: TextView
 
     private val micLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -60,7 +63,7 @@ class MainActivity : AppCompatActivity() {
 
         val toolbar = MaterialToolbar(this).apply {
             title = "Prompt3D"
-            subtitle = "v0.2.1 · 말로 만드는 3D 모델"
+            subtitle = "v0.2.2 · 말로 만드는 3D 모델"
             setBackgroundColor(color(R.color.primary))
             setTitleTextColor(color(R.color.white))
             setSubtitleTextColor(0xCCFFFFFF.toInt())
@@ -106,6 +109,19 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(
             progress,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        statusText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(color(R.color.text_secondary))
+            setPadding(dp(14), 0, dp(14), dp(6))
+            visibility = View.GONE
+        }
+        root.addView(
+            statusText,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -207,8 +223,19 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 launch {
-                    vm.busy.collect { b ->
+                    vm.busy.collectLatest { b ->
                         progress.visibility = if (b) View.VISIBLE else View.GONE
+                        statusText.visibility = if (b) View.VISIBLE else View.GONE
+                        if (b) {
+                            val started = System.currentTimeMillis()
+                            while (true) {
+                                val elapsed =
+                                    ((System.currentTimeMillis() - started) / 1000).toInt()
+                                statusText.text =
+                                    "모델 생성 중... ${elapsed / 60}분 ${elapsed % 60}초"
+                                delay(1000)
+                            }
+                        }
                     }
                 }
             }
