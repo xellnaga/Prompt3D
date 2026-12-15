@@ -4,8 +4,11 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -133,9 +136,23 @@ class MainActivity : AppCompatActivity() {
             hint = "예: 노란 오리 만들어줘 / 더 크게"
         }
         input = TextInputEditText(inputLayout.context).apply {
-            maxLines = 3
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND
             textSize = 16f
             setTextColor(color(R.color.text_primary))
+            setOnEditorActionListener { _, actionId, event ->
+                val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER
+                if (actionId == EditorInfo.IME_ACTION_SEND ||
+                    actionId == EditorInfo.IME_ACTION_DONE ||
+                    (enter && event.action == KeyEvent.ACTION_DOWN)
+                ) {
+                    submitMessage()
+                    true
+                } else {
+                    false
+                }
+            }
         }
         inputLayout.addView(input)
         inputColumn.addView(inputLayout)
@@ -176,22 +193,7 @@ class MainActivity : AppCompatActivity() {
         settingsBtn.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        sendBtn.setOnClickListener {
-            val t = input.text.toString()
-            when {
-                t.isBlank() -> Toast.makeText(
-                    this, "메시지를 입력하세요", Toast.LENGTH_SHORT
-                ).show()
-                vm.busy.value -> Toast.makeText(
-                    this,
-                    "이전 요청을 처리 중입니다. 잠시만 기다려 주세요.",
-                    Toast.LENGTH_SHORT
-                ).show()
-                else -> {
-                    if (vm.send(t)) input.setText("")
-                }
-            }
-        }
+        sendBtn.setOnClickListener { submitMessage() }
         micBtn.setOnClickListener { startVoiceInput() }
 
         lifecycleScope.launch {
@@ -208,6 +210,27 @@ class MainActivity : AppCompatActivity() {
                     vm.busy.collect { b ->
                         progress.visibility = if (b) View.VISIBLE else View.GONE
                     }
+                }
+            }
+        }
+    }
+
+    private fun submitMessage() {
+        val text = input.text?.toString().orEmpty()
+        when {
+            text.isBlank() -> Toast.makeText(
+                this, "메시지를 입력하세요", Toast.LENGTH_SHORT
+            ).show()
+            vm.busy.value -> Toast.makeText(
+                this,
+                "이전 요청을 처리 중입니다. 잠시만 기다려 주세요.",
+                Toast.LENGTH_SHORT
+            ).show()
+            vm.send(text) -> {
+                input.setText("")
+                list.post {
+                    val last = adapter.itemCount - 1
+                    if (last >= 0) list.scrollToPosition(last)
                 }
             }
         }
